@@ -35,7 +35,7 @@ resource "aws_apigatewayv2_api" "this" {
   description                  = format("API Gateway HTTP API for %s - Version: %s - Environment: %s,\n%s", var.apigw_definition.name, var.apigw_definition.version, var.environment, try(local.final_content.info.description, ""))
   protocol_type                = "HTTP"
   disable_execute_api_endpoint = (!try(var.aws_configuration.enable_execute_api_endpoint, false))
-  body                         = jsonencode(local.final_content)
+  body                         = local.api_body
   fail_on_warnings             = try(var.aws_configuration.fail_on_warnings, true)
   cors_configuration {
     allow_credentials = try(var.aws_configuration.cors.allow_credentials, false)
@@ -51,9 +51,9 @@ resource "aws_apigatewayv2_api" "this" {
 resource "aws_apigatewayv2_deployment" "this" {
   count       = local.deploy_stage_only == false && local.is_http_api ? 1 : 0
   api_id      = aws_apigatewayv2_api.this[0].id
-  description = "Deployment for ${var.apigw_definition.name} - ${var.environment} - Fingerprint: ${local.sha1}"
+  description = "Deployment for ${var.apigw_definition.name} - ${var.environment} - Fingerprint: ${local.deployment_fingerprint}"
   triggers = {
-    redeploy = local.sha1
+    redeploy = local.deployment_fingerprint
   }
   lifecycle {
     create_before_destroy = true

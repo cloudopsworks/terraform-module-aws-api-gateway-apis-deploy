@@ -142,6 +142,10 @@ run "rest_full_deploy_lambda" {
     condition     = output.api_type == "REST" && output.custom_domain_url == "https://api.dev.example.com/orders"
     error_message = "Unexpected api_type or custom_domain_url output."
   }
+  assert {
+    condition     = aws_api_gateway_deployment.this[0].triggers.redeploy == sha1(aws_api_gateway_rest_api.this[0].body)
+    error_message = "The REST deployment must track the imported body, including generated authorizer components and integrations."
+  }
 }
 
 run "rest_waf_by_arn" {
@@ -201,6 +205,10 @@ run "rest_stage_only" {
     error_message = "Stage-only mode must reuse the existing REST API and only create a stage."
   }
   assert {
+    condition     = aws_api_gateway_deployment.staged[0].triggers.redeploy == filesha1("tests/apifiles/orders.yaml")
+    error_message = "The REST stage-only deployment must retain the source fingerprint because it does not import a body."
+  }
+  assert {
     condition     = length(aws_api_gateway_method_settings.staged) == 1 && aws_api_gateway_method_settings.staged[0].rest_api_id == "r1s2t3u4v5"
     error_message = "Stage-only method settings must target the looked-up REST API."
   }
@@ -224,8 +232,8 @@ run "http_full_deploy_vpc_link" {
       ]
     }
     aws_configuration = {
-      stage       = "dev"
-      http_api    = true
+      stage    = "dev"
+      http_api = true
       http_vpc_link = {
         id          = "vpcl-0123456789"
         type        = "lb"
@@ -257,6 +265,10 @@ run "http_full_deploy_vpc_link" {
     condition     = output.api_type == "HTTP" && output.custom_domain_url == null
     error_message = "Unexpected api_type or custom_domain_url output."
   }
+  assert {
+    condition     = aws_apigatewayv2_deployment.this[0].triggers.redeploy == sha1(aws_apigatewayv2_api.this[0].body)
+    error_message = "The HTTP deployment must track the imported body, including the resolved VPC Link integration."
+  }
 }
 
 run "http_stage_only" {
@@ -272,9 +284,9 @@ run "http_stage_only" {
       mapping     = "catalog"
     }
     aws_configuration = {
-      stage       = "qa"
-      stage_only  = true
-      http_api    = true
+      stage      = "qa"
+      stage_only = true
+      http_api   = true
       custom_parameters = [
         { name = "elb", value = { endpoint = "http://catalog.internal" } },
       ]
@@ -284,6 +296,10 @@ run "http_stage_only" {
   assert {
     condition     = length(aws_apigatewayv2_api.this) == 0 && length(aws_apigatewayv2_stage.staged) == 1
     error_message = "Stage-only mode must reuse the existing HTTP API and only create a stage."
+  }
+  assert {
+    condition     = aws_apigatewayv2_deployment.staged[0].triggers.redeploy == filesha1("tests/apifiles/catalog.yaml")
+    error_message = "The HTTP stage-only deployment must retain the source fingerprint because it does not import a body."
   }
   assert {
     condition     = length(aws_api_gateway_deployment.staged) == 0
