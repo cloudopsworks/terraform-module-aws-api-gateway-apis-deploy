@@ -61,6 +61,11 @@ resource "aws_api_gateway_stage" "this" {
     length(data.aws_api_gateway_vpc_link.vpc_link) > 0 && try(var.aws_configuration.rest_vpc_link.use_variables, true) && try(var.aws_configuration.rest_vpc_link.server_name, "") != "" ? {
       url = var.aws_configuration.rest_vpc_link.server_name
     } : {},
+    length(data.aws_apigatewayv2_vpc_link.vpc_link) > 0 && try(var.aws_configuration.http_vpc_link.use_variables, true) ? {
+      vpc_link       = data.aws_apigatewayv2_vpc_link.vpc_link[0].id
+      vpc_target_arn = data.aws_lb.vpc_link[0].arn
+      url            = var.aws_configuration.http_vpc_link.server_name
+    } : {},
     local.is_lambda ? {
       lambdaEndpoint = data.aws_lambda_function.lambda_function[0].invoke_arn
     } : {},
