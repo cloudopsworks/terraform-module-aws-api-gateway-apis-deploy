@@ -143,7 +143,7 @@ variable "absolute_path" {
 #   name: "orders"            # (Required when cloud_type = "lambda") Release name; the Lambda is "<name>-<environment>" and its role "<name>-<environment>-exec-role". Default: "default"
 #   source:                   # (Optional) Informational source metadata.
 #     name: "orders"          # (Optional) Source artifact name.
-#     version: "1.2.3"        # (Optional) Source artifact version.
+#     version: "1.2.3"        # (Optional) Source artifact version. Shown in the deployment description.
 variable "release" {
   description = "(Optional) Release information (name, source). release.name resolves the backend Lambda function and execution role when cloud_type is lambda. Default: {}."
   type        = any

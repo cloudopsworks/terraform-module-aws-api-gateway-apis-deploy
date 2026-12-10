@@ -35,7 +35,7 @@ resource "aws_api_gateway_rest_api" "this" {
 resource "aws_api_gateway_deployment" "this" {
   count       = local.deploy_stage_only == false && (!local.is_http_api) ? 1 : 0
   rest_api_id = aws_api_gateway_rest_api.this[0].id
-  description = "Deployment for ${var.apigw_definition.name} - ${var.environment} - Fingerprint: ${local.deployment_fingerprint}"
+  description = "Deployment for ${var.apigw_definition.name} - ${var.environment} - Version: ${local.source_version} - Fingerprint: ${local.deployment_fingerprint}"
   triggers = {
     redeploy = local.deployment_fingerprint
   }

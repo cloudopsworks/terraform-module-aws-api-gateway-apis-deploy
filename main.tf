@@ -15,6 +15,7 @@ locals {
   default_log_retention_days = try(var.aws_configuration.log_retention_days, 30)
   is_lambda                  = (var.cloud_type == "lambda")
   release_name               = try(var.release.name, "default")
+  source_version             = try(var.release.source.version, "n/a")
   is_http_api                = try(var.aws_configuration.http_api, false)
 
   content_parameters = merge(
