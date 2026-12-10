@@ -95,13 +95,17 @@ locals {
     } : {}
   )
 
+  # Path Item keys that are OpenAPI Operation objects; x-amazon-apigateway-integration
+  # is valid only on these (parameters, summary, description, servers, $ref are skipped)
+  apigw_operation_methods = ["get", "put", "post", "delete", "options", "head", "patch", "x-amazon-apigateway-any-method"]
+
   apis_gw_integrations = {
     for api_path, api in local.content["paths"] : api_path => {
       for method, method_def in api : method => {
         "x-amazon-apigateway-integration" = provider::deepmerge::mergo(
           try(method_def["x-amazon-apigateway-integration"], {}),
           local.is_lambda && local.is_http_api ? {
-            "#ref" = "#/components/x-amazon-apigateway-integrations/lambda_integration"
+            "$ref" = "#/components/x-amazon-apigateway-integrations/lambda_integration"
           } : {},
           local.is_lambda && !local.is_http_api ? {
             "type"                = "aws_proxy"
@@ -114,7 +118,7 @@ locals {
             "contentHandling"     = try(var.aws_configuration.lambda_options.content_handling, "CONVERT_TO_TEXT")
           } : {},
           !local.is_lambda && try(var.aws_configuration.http_vpc_link.type, "") == "lb" ? {
-            uri                 = try(method_def["x-amazon-apigateway-integration"]["uri"], format("https://%s%s", (try(var.aws_configuration.http_vpc_link.use_variables, false) ? "$${stageVariables.url}" : var.aws_configuration.http_vpc_link.server_name), api_path))
+            uri                 = try(method_def["x-amazon-apigateway-integration"]["uri"], format("https://%s%s", (try(var.aws_configuration.http_vpc_link.use_variables, true) ? "$${stageVariables.url}" : var.aws_configuration.http_vpc_link.server_name), api_path))
             connectionId        = try(var.aws_configuration.http_vpc_link.use_variables, true) ? "$${stageVariables.vpc_link}" : data.aws_apigatewayv2_vpc_link.vpc_link[0].id
             connectionType      = "VPC_LINK"
             integrationTarget   = try(var.aws_configuration.http_vpc_link.use_variables, true) ? "$${stageVariables.vpc_target_arn}" : data.aws_lb.vpc_link[0].arn
@@ -123,13 +127,13 @@ locals {
             type                = try(var.aws_configuration.http_vpc_link.integration_type, "http")
           } : {},
           !local.is_lambda && try(var.aws_configuration.rest_vpc_link.name, var.aws_configuration.rest_vpc_link_name, "") != "" ? {
-            uri            = try(method_def["x-amazon-apigateway-integration"]["uri"], format("https://%s%s", (try(var.aws_configuration.rest_vpc_link.use_variables, false) ? "$${stageVariables.url}" : var.aws_configuration.rest_vpc_link.server_name), api_path))
+            uri            = try(method_def["x-amazon-apigateway-integration"]["uri"], format("https://%s%s", (try(var.aws_configuration.rest_vpc_link.use_variables, true) ? "$${stageVariables.url}" : var.aws_configuration.rest_vpc_link.server_name), api_path))
             connectionId   = try(var.aws_configuration.rest_vpc_link.use_variables, true) ? "$${stageVariables.vpc_link}" : data.aws_api_gateway_vpc_link.vpc_link[0].id
             connectionType = "VPC_LINK"
             type           = "http"
           } : {}
         )
-      }
+      } if contains(local.apigw_operation_methods, lower(method))
     }
   }
 
