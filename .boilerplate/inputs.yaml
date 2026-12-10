@@ -112,7 +112,7 @@ aws_configuration:                       # (Required) Deployment options for the
   # name: "orders"                        # (Required when cloud_type = "lambda") Lambda is "<name>-<environment>", its role "<name>-<environment>-exec-role". Default: "default"
   # source:                               # (Optional) Informational source metadata.
     # name: "orders"                      # (Optional) Source artifact name.
-    # version: "1.2.3"                    # (Optional) Source artifact version.
+    # version: "1.2.3"                    # (Optional) Source artifact version. Shown in the deployment description.
 
 # api_files_dir: "apifiles/"              # (Optional) Directory, relative to absolute_path, holding the OpenAPI files. Default: "apifiles/"
 # absolute_path: "/path/to/deployment"    # (Optional) Base directory for api_files_dir. The scaffolded terragrunt.hcl defaults it to the deployment directory. Default: deployment directory
