@@ -32,6 +32,7 @@ description: |-
   | Lambda authorizers injected as OpenAPI `securitySchemes` | ✅ | ✅ |
   | Custom domain API mapping | ✅ | ✅ |
   | VPC Link (by name for REST, by ID / ALB listener for HTTP) | ✅ | ✅ |
+  | `x-amazon-apigateway-integration` injected into every operation (Lambda or VPC Link) | ✅ | ✅ |
   | Throttling stage settings | ✅ | ✅ |
   | Execution logging level, metrics | ✅ | — |
   | Caching, X-Ray, client certificate, private endpoints | ✅ | — |
@@ -52,7 +53,9 @@ introduction: |-
   1. **Render** – the spec is read with `templatefile()`. Template variables are filled from Lambda lookups,
      authorizers, the HTTP VPC Link load balancer and your `custom_parameters` (see [OpenAPI template variables](#openapi-template-variables)).
   2. **Enrich** – Lambda authorizers are merged into `components.securitySchemes`; for Lambda-backed HTTP APIs a
-     shared `x-amazon-apigateway-integrations.lambda_integration` is added.
+     shared `x-amazon-apigateway-integrations.lambda_integration` is added. An `x-amazon-apigateway-integration`
+     is then deep-merged into every operation for the Lambda backend or the configured VPC Link
+     (see [Integration injection](#integration-injection)).
   3. **Deploy** – depending on `aws_configuration.http_api` and `aws_configuration.stage_only`:
 
      | `http_api` | `stage_only` | Resources created |
@@ -150,12 +153,18 @@ usage: |-
     # xray_enabled: false                   # (Optional) REST only. Enable X-Ray tracing on the stage. Default: null (provider default)
     # cache_cluster_enabled: false          # (Optional) REST only. Enable the stage cache cluster. Default: null (false)
     # cache_cluster_size: "0.5"             # (Optional) REST only. Cache size in GB. Valid values: "0.5", "1.6", "6.1", "13.5", "28.4", "58.2", "118", "237". Default: null
-    # rest_vpc_link_name: ""                # (Optional) REST only. Existing VPC Link name; its ID is exposed as stage variable "vpc_link". Default: ""
+    # rest_vpc_link_name: ""             # (Optional) REST only. Existing VPC Link name. When set and cloud_type is not "lambda", a VPC_LINK integration is injected into every operation. Default: ""
     # vpc_link_name: ""                     # (Optional) DEPRECATED, use rest_vpc_link_name. Takes precedence when both are set.
+    # rest_vpc_link:                     # (Optional) REST only. Settings of the integrations injected when rest_vpc_link_name is set. The spec must still supply httpMethod. Default: {}
+      # use_variables: true              # (Optional) true = set stage variable "vpc_link" (and "url" when server_name is set) and inject connectionId stageVariables.vpc_link and uri "https://<stageVariables.url><path>". false = inject the resolved VPC Link ID and "https://<server_name><path>". Default: true
+      # server_name: "nlb.internal"      # (Optional) Backend host for the generated integration uri; exposed as stage variable "url". Required when the spec has no uri. Default: ""
     # http_vpc_link:                        # (Optional) HTTP only. VPC Link integration settings. Default: {}
-      # id: "abcde1"                        # (Optional) Existing HTTP API VPC Link ID; exposed as stage variable "vpc_link".
-      # type: "lb"                          # (Optional) Valid values: "lb", "cloudmap". Only "lb" triggers module-side lookups: it resolves the listener ARN into the elb.endpoint template variable.
-      # server_name: "svc.internal"         # (Required when type = "lb") TLS server name, exposed as the elb.server_name template variable.
+      # id: "abcde1"                     # (Required when type = "lb") Existing HTTP API VPC Link ID. Injected as the integration connectionId; with use_variables also exposed as stage variable "vpc_link". Set it together with type = "lb".
+      # type: "lb"                       # (Optional) Valid values: "lb", "cloudmap". Only "lb" triggers module-side lookups: it resolves the load balancer and listener into the elb.endpoint, elb.lb_arn and elb.server_name template variables, and, when cloud_type is not "lambda", injects a VPC_LINK integration into every operation.
+      # server_name: "svc.internal"      # (Required when type = "lb") Backend host: TLS server name (elb.server_name template variable), stage variable "url" and generated integration uri "https://<server_name><path>".
+      # use_variables: true              # (Optional) true = set stage variables "vpc_link", "vpc_target_arn" and "url", and generate the uri as "https://<stageVariables.url><path>". false = generate it from server_name. connectionId and integrationTarget always use the resolved values. Default: true
+      # integration_type: "http_proxy"   # (Optional) Injected integration type; overrides the spec. Valid values: "http_proxy", "http". HTTP APIs support HTTP proxy integrations only, so set "http_proxy". Default: "http"
+      # pass_through_behavior: "when_no_templates" # (Optional) Injected passthroughBehavior. Valid values: "when_no_match", "when_no_templates", "never". Default: "when_no_templates"
       # lb:                                 # (Required when type = "lb") Load balancer lookup.
         # name: "alb-svc-dev"               # (Required) Load balancer name.
         # listener_port: 80                 # (Required) Listener port.
@@ -196,9 +205,11 @@ usage: |-
     # stage_variables:                      # (Optional) Stage variables applied after apigw_definition.stage_variables (same names override). Default: []
       # - name: "backend_host"              # (Required) Stage variable name.
         # value: "svc.internal"             # (Required) Stage variable value.
-    # lambda_options:                       # (Optional) HTTP + cloud_type "lambda" only. Shared "lambda_integration" injected into the spec. Default: {}
-      # format_version: "2.0"               # (Optional) Payload format version. Valid values: "1.0", "2.0". Default: "2.0"
-      # responses: {}                       # (Optional) Integration responses map. Default: {}
+    # lambda_options:                    # (Optional) cloud_type "lambda" only. HTTP: shared "lambda_integration" referenced from every operation with $ref. REST: aws_proxy integration injected into every operation. Default: {}
+      # format_version: "2.0"            # (Optional) HTTP only. Payload format version. Valid values: "1.0", "2.0". Default: "2.0"
+      # responses: {}                    # (Optional) HTTP only. Integration responses map. Default: {}
+      # http_method: "POST"              # (Optional) Integration httpMethod. Lambda invocations require "POST". Default: "POST"
+      # connection_type: "INTERNET"      # (Optional) Valid values: "INTERNET", "VPC_LINK". Lambda integrations use "INTERNET". Default: "INTERNET"
       # pass_through_behavior: "when_no_match" # (Optional) Valid values: "when_no_match", "when_no_templates", "never". Default: "when_no_match"
       # timeout_millis: 30000               # (Optional) Integration timeout in milliseconds. Default: 30000
       # content_handling: "CONVERT_TO_TEXT" # (Optional) Valid values: "CONVERT_TO_TEXT", "CONVERT_TO_BINARY". Default: "CONVERT_TO_TEXT"
@@ -294,11 +305,21 @@ usage: |-
   | `${lambdaFunctionExecRoleArn}`, `${lambdaFunctionRoleArn}` | `cloud_type = "lambda"` | Backend Lambda execution role ARN |
   | `${<authorizer>.authorizer_uri}` | Lambda authorizer `<authorizer>` declared | Authorizer invoke ARN |
   | `${<authorizer>.authorizer_credentials}` | Lambda authorizer `<authorizer>` declared | Authorizer role ARN |
-  | `${elb.endpoint}`, `${elb.server_name}` | `http_vpc_link.type = "lb"` | ALB listener ARN and TLS server name |
+  | `${elb.endpoint}`, `${elb.lb_arn}`, `${elb.server_name}` | `http_vpc_link.type = "lb"` | Load balancer listener ARN, load balancer ARN and TLS server name |
   | `${<name>}` | `custom_parameters` entry `<name>` | Its `value` |
 
-  Stage variables `vpc_link` (when a VPC Link is configured) and, on full deployments, `lambdaEndpoint`
-  (when `cloud_type = "lambda"`) are set automatically, followed by `apigw_definition.stage_variables` and then `aws_configuration.stage_variables`.
+  These stage variables are set automatically, followed by `apigw_definition.stage_variables`
+  and then `aws_configuration.stage_variables`:
+
+  | Stage variable | Full deployment | Stage-only deployment |
+  |---|---|---|
+  | `vpc_link` | A VPC Link is configured and its `use_variables` is `true` (the default) | A VPC Link is configured |
+  | `vpc_target_arn` | HTTP: `http_vpc_link.id` and `type = "lb"` are set, with `use_variables` | — |
+  | `url` | HTTP: as `vpc_target_arn`. REST: `rest_vpc_link.server_name` is set, with `use_variables` | — |
+  | `lambdaEndpoint` | `cloud_type = "lambda"` | — |
+
+  Stage-only stages do not set `url`: with `use_variables: true` and no `uri` in the spec, supply `url`
+  through `aws_configuration.stage_variables`.
 
   > **Escape API Gateway expressions.** Anything that API Gateway itself must resolve, such as
   > `${stageVariables.vpc_link}`, must be written as `$${stageVariables.vpc_link}` in the spec,
@@ -324,6 +345,29 @@ usage: |-
   components:
     schemas: {}
   ```
+
+  ### Integration injection
+
+  After rendering, the module deep-merges an `x-amazon-apigateway-integration` into every operation of the spec:
+  `get`, `put`, `post`, `delete`, `options`, `head`, `patch` and `x-amazon-apigateway-any-method`. Other path keys
+  (`parameters`, `summary`, `description`, `servers`, `$ref`) are left untouched.
+
+  | Backend | Condition | Injected integration |
+  |---|---|---|
+  | Lambda, HTTP API | `cloud_type = "lambda"`, `http_api: true` | `$ref: "#/components/x-amazon-apigateway-integrations/lambda_integration"` |
+  | Lambda, REST API | `cloud_type = "lambda"`, `http_api: false` | `aws_proxy` to the backend Lambda, tuned by `lambda_options` |
+  | HTTP VPC Link | `http_vpc_link.type = "lb"`, not Lambda | `VPC_LINK` with the resolved `connectionId` and `integrationTarget` |
+  | REST VPC Link | `rest_vpc_link_name` set, not Lambda | `VPC_LINK` of type `http`, settings from `rest_vpc_link` |
+
+  Merge rules:
+
+  * `uri` and `httpMethod` already in the spec are kept. Without them, the VPC Link `uri` is generated as
+    `https://<server_name><path>` (or `https://${stageVariables.url}<path>` with `use_variables`), and the HTTP
+    VPC Link `httpMethod` is the operation method in upper case (`POST` for `x-amazon-apigateway-any-method`).
+  * Every other injected field overrides the same field in the spec, for example `type`, `connectionId` and
+    `passthroughBehavior`.
+  * Fields the module does not inject, such as `payloadFormatVersion`, `tlsConfig` or `requestParameters`, are kept.
+  * REST VPC Link integrations do not get an `httpMethod`: declare it in the spec.
 
   ### Inputs at a glance
 
@@ -481,26 +525,42 @@ examples: |-
     stage: prod
     http_api: true
     http_vpc_link:
-      id: abcde1                       # exposed as stage variable "vpc_link"
-      type: lb                         # exposes elb.endpoint / elb.server_name
+      id: abcde1                       # injected as connectionId
+      type: lb                         # resolves the ALB; injects a VPC_LINK integration into every operation
       server_name: catalog.internal.example.com
+      integration_type: http_proxy     # HTTP APIs support HTTP proxy integrations only
       lb:
         name: alb-catalog-prod
         listener_port: 443
   ```
 
-  Matching integration in `apifiles/catalog.yaml` (note the escaped stage variable):
+  The spec only declares what the module does not inject (note the escaped stage variable):
+
+  ```yaml
+  # apifiles/catalog.yaml
+  paths:
+    /items:
+      get:
+        x-amazon-apigateway-integration:
+          payloadFormatVersion: "1.0"
+          tlsConfig:
+            serverNameToVerify: ${elb.server_name}
+  ```
+
+  Resulting integration of `GET /items`:
 
   ```yaml
   x-amazon-apigateway-integration:
-    type: http_proxy
-    httpMethod: ANY
+    type: http_proxy                   # http_vpc_link.integration_type
+    httpMethod: GET                    # operation method
     connectionType: VPC_LINK
-    connectionId: $${stageVariables.vpc_link}
+    connectionId: abcde1               # resolved VPC Link ID
+    integrationTarget: arn:aws:elasticloadbalancing:...:loadbalancer/app/alb-catalog-prod/...
+    passthroughBehavior: when_no_templates
+    uri: https://${stageVariables.url}/items # use_variables defaults to true; stage variable url = server_name
     payloadFormatVersion: "1.0"
-    uri: ${elb.endpoint}
     tlsConfig:
-      serverNameToVerify: ${elb.server_name}
+      serverNameToVerify: catalog.internal.example.com
   ```
 
   ### 4. Private REST API reachable only through VPC endpoints
@@ -522,7 +582,9 @@ examples: |-
     vpc_endpoint_ids:
       - vpce-0123456789abcdef0
     put_rest_api_mode: merge
-    rest_vpc_link_name: nlb-link-qa    # exposed as stage variable "vpc_link"
+    rest_vpc_link_name: nlb-link-qa    # injects a VPC_LINK integration into every operation
+    rest_vpc_link:
+      server_name: admin.qa.svc.cluster.local # stage variable "url"; uri https://<url><path>; httpMethod comes from the spec
     custom_parameters:
       - name: backend_host
         value: admin.qa.svc.cluster.local
@@ -595,6 +657,8 @@ quickstart: |-
   | Import fails on spec warnings | Fix the spec, or set `aws_configuration.fail_on_warnings: false` |
   | Need to inspect what was deployed | Set `debug: true` to write `<file_name>_final.json` and `_final.yaml` |
   | `stage_only` finds no API | Run a full deployment first; the lookup uses `apigw_definition.name` |
+  | HTTP API import rejects integration type `HTTP` | Set `http_vpc_link.integration_type: http_proxy` |
+  | Integration field in the spec is ignored | The module overrides injected fields; only `uri` and `httpMethod` from the spec win (see [Integration injection](#integration-injection)) |
 
 include:
   - "docs/targets.md"

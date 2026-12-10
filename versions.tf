@@ -19,5 +19,9 @@ terraform {
       source  = "hashicorp/local"
       version = "~> 2.8"
     }
+    deepmerge = {
+      source  = "isometry/deepmerge"
+      version = "~> 1.3"
+    }
   }
 }

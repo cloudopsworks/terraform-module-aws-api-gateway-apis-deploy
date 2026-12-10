@@ -54,8 +54,11 @@ resource "aws_api_gateway_stage" "this" {
   cache_cluster_enabled = try(var.aws_configuration.cache_cluster_enabled, null)
   cache_cluster_size    = try(var.aws_configuration.cache_cluster_size, null)
   variables = merge(
-    length(data.aws_api_gateway_vpc_link.vpc_link) > 0 ? {
+    length(data.aws_api_gateway_vpc_link.vpc_link) > 0 && try(var.aws_configuration.rest_vpc_link.use_variables, true) ? {
       vpc_link = data.aws_api_gateway_vpc_link.vpc_link[0].id
+    } : {},
+    length(data.aws_api_gateway_vpc_link.vpc_link) > 0 && try(var.aws_configuration.rest_vpc_link.use_variables, true) && try(var.aws_configuration.rest_vpc_link.server_name, "") != "" ? {
+      url = var.aws_configuration.rest_vpc_link.server_name
     } : {},
     local.is_lambda ? {
       lambdaEndpoint = data.aws_lambda_function.lambda_function[0].invoke_arn
