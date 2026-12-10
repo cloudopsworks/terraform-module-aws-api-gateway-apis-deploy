@@ -35,12 +35,18 @@ variable "environment" {
 #   xray_enabled: false                # (Optional) REST only. Enable X-Ray tracing on the stage. Default: null (provider default)
 #   cache_cluster_enabled: false       # (Optional) REST only. Enable the stage cache cluster. Default: null (false)
 #   cache_cluster_size: "0.5"          # (Optional) REST only. Cache size in GB. Valid values: "0.5", "1.6", "6.1", "13.5", "28.4", "58.2", "118", "237". Default: null
-#   rest_vpc_link_name: ""             # (Optional) REST only. Existing VPC Link name; its ID is exposed as stage variable "vpc_link". Default: ""
+#   rest_vpc_link_name: ""             # (Optional) REST only. Existing VPC Link name. When set and cloud_type is not "lambda", a VPC_LINK integration is injected into every operation. Default: ""
 #   vpc_link_name: ""                  # (Optional) DEPRECATED, use rest_vpc_link_name. Takes precedence when both are set.
+#   rest_vpc_link:                     # (Optional) REST only. Settings of the integrations injected when rest_vpc_link_name is set. The spec must still supply httpMethod. Default: {}
+#     use_variables: true              # (Optional) true = set stage variable "vpc_link" (and "url" when server_name is set) and inject connectionId ${stageVariables.vpc_link} and uri "https://${stageVariables.url}<path>". false = inject the resolved VPC Link ID and "https://<server_name><path>". Default: true
+#     server_name: "nlb.internal"      # (Optional) Backend host for the generated integration uri; exposed as stage variable "url". Required when the spec has no uri. Default: ""
 #   http_vpc_link:                     # (Optional) HTTP only. VPC Link integration settings. Default: {}
-#     id: "abcde1"                     # (Optional) Existing HTTP API VPC Link ID; exposed as stage variable "vpc_link".
-#     type: "lb"                       # (Optional) Valid values: "lb", "cloudmap". Only "lb" triggers module-side lookups: it resolves the listener ARN into the ${elb.endpoint} template variable.
-#     server_name: "svc.internal"      # (Required when type = "lb") TLS server name, exposed as ${elb.server_name}.
+#     id: "abcde1"                     # (Required when type = "lb") Existing HTTP API VPC Link ID. Injected as the integration connectionId; with use_variables also exposed as stage variable "vpc_link". Set it together with type = "lb".
+#     type: "lb"                       # (Optional) Valid values: "lb", "cloudmap". Only "lb" triggers module-side lookups: it resolves the load balancer and listener into ${elb.endpoint}, ${elb.lb_arn} and ${elb.server_name}, and, when cloud_type is not "lambda", injects a VPC_LINK integration into every operation.
+#     server_name: "svc.internal"      # (Required when type = "lb") Backend host: TLS server name (${elb.server_name}), stage variable "url" and generated integration uri "https://<server_name><path>".
+#     use_variables: true              # (Optional) true = set stage variables "vpc_link", "vpc_target_arn" and "url", and generate the uri as "https://${stageVariables.url}<path>". false = generate it from server_name. connectionId and integrationTarget always use the resolved values. Default: true
+#     integration_type: "http_proxy"   # (Optional) Injected integration type; overrides the spec. Valid values: "http_proxy", "http". HTTP APIs support HTTP proxy integrations only, so set "http_proxy". Default: "http"
+#     pass_through_behavior: "when_no_templates" # (Optional) Injected passthroughBehavior. Valid values: "when_no_match", "when_no_templates", "never". Default: "when_no_templates"
 #     lb:                              # (Required when type = "lb") Load balancer lookup.
 #       name: "alb-svc-dev"            # (Required) Load balancer name.
 #       listener_port: 80              # (Required) Listener port.
@@ -81,9 +87,11 @@ variable "environment" {
 #   stage_variables:                   # (Optional) Stage variables applied after apigw_definition.stage_variables (same names override). Default: []
 #     - name: "backend_host"           # (Required) Stage variable name.
 #       value: "svc.internal"          # (Required) Stage variable value.
-#   lambda_options:                    # (Optional) HTTP + cloud_type "lambda" only. Shared "lambda_integration" injected into the spec. Default: {}
-#     format_version: "2.0"            # (Optional) Payload format version. Valid values: "1.0", "2.0". Default: "2.0"
-#     responses: {}                    # (Optional) Integration responses map. Default: {}
+#   lambda_options:                    # (Optional) cloud_type "lambda" only. HTTP: shared "lambda_integration" referenced from every operation with $ref. REST: aws_proxy integration injected into every operation. Default: {}
+#     format_version: "2.0"            # (Optional) HTTP only. Payload format version. Valid values: "1.0", "2.0". Default: "2.0"
+#     responses: {}                    # (Optional) HTTP only. Integration responses map. Default: {}
+#     http_method: "POST"              # (Optional) Integration httpMethod. Lambda invocations require "POST". Default: "POST"
+#     connection_type: "INTERNET"      # (Optional) Valid values: "INTERNET", "VPC_LINK". Lambda integrations use "INTERNET". Default: "INTERNET"
 #     pass_through_behavior: "when_no_match" # (Optional) Valid values: "when_no_match", "when_no_templates", "never". Default: "when_no_match"
 #     timeout_millis: 30000            # (Optional) Integration timeout in milliseconds. Default: 30000
 #     content_handling: "CONVERT_TO_TEXT" # (Optional) Valid values: "CONVERT_TO_TEXT", "CONVERT_TO_BINARY". Default: "CONVERT_TO_TEXT"
