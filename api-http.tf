@@ -57,6 +57,7 @@ resource "aws_apigatewayv2_deployment" "this" {
   }
   lifecycle {
     create_before_destroy = true
+    destroy               = false
   }
 }
 
