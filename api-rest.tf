@@ -41,6 +41,7 @@ resource "aws_api_gateway_deployment" "this" {
   }
   lifecycle {
     create_before_destroy = true
+    destroy               = false
   }
 }
 
