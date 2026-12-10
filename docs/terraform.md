@@ -81,7 +81,7 @@
 
 | Name | Description |
 | ---- | ----------- |
-| <a name="output_api_definition_fingerprint"></a> [api\_definition\_fingerprint](#output\_api\_definition\_fingerprint) | SHA1 of the source OpenAPI file. A change in this value triggers a new deployment. |
+| <a name="output_api_definition_fingerprint"></a> [api\_definition\_fingerprint](#output\_api\_definition\_fingerprint) | SHA1 of the source OpenAPI file, before rendering. Used as the deployment trigger in stage-only mode. |
 | <a name="output_api_endpoint"></a> [api\_endpoint](#output\_api\_endpoint) | Default execute-api endpoint of the HTTP API. Null for REST APIs and for stage-only deployments. |
 | <a name="output_api_id"></a> [api\_id](#output\_api\_id) | ID of the API Gateway API that received the deployment (created by the module, or looked up when stage\_only is true). |
 | <a name="output_api_type"></a> [api\_type](#output\_api\_type) | API Gateway flavour deployed by this module: HTTP (API Gateway v2) or REST (API Gateway v1). |

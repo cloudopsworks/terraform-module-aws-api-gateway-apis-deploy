@@ -89,8 +89,8 @@ It is built to sit next to application code, where specs and environment values 
    Stage-only stages are leaner than full ones: they do not apply `xray_enabled`, `cache_cluster_size`,
    the automatic `lambdaEndpoint` stage variable, or HTTP route `settings`.
 
-4. **Observe** – access logs go to `<log_location>/<stage>/<name>/<version>`; every spec change produces a new
-   deployment through its SHA1 fingerprint.
+4. **Observe** – access logs go to `<log_location>/<stage>/<name>/<version>`; full deployments track the rendered API body,
+   including injected components and integrations. Stage-only deployments still track the source file.
 
 ### Prerequisites
 

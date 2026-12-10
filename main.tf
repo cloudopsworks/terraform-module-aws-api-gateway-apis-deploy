@@ -146,6 +146,9 @@ locals {
     }
   )
 
+  api_body               = jsonencode(local.final_content)
+  deployment_fingerprint = sha1(local.api_body)
+
   # Deployed stage, regardless of full-API or stage-only mode (null for the API type not in use)
   http_stage          = one(concat(aws_apigatewayv2_stage.this, aws_apigatewayv2_stage.staged))
   rest_stage          = one(concat(aws_api_gateway_stage.this, aws_api_gateway_stage.staged))

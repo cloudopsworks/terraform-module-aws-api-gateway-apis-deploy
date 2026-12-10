@@ -48,7 +48,7 @@ output "deployment_id" {
 }
 
 output "api_definition_fingerprint" {
-  description = "SHA1 of the source OpenAPI file. A change in this value triggers a new deployment."
+  description = "SHA1 of the source OpenAPI file, before rendering. Used as the deployment trigger in stage-only mode."
   value       = local.sha1
 }
 
