@@ -36,13 +36,14 @@ aws_configuration:                       # (Required) Deployment options for the
   # rest_vpc_link:                       # (Optional) REST only. Settings of the integrations injected when rest_vpc_link_name is set. The spec must still supply httpMethod. Default: {}
     # use_variables: true                # (Optional) true = set stage variable "vpc_link" (and "url" when server_name is set) and inject connectionId stageVariables.vpc_link and uri "https://<stageVariables.url><path>". false = inject the resolved VPC Link ID and "https://<server_name><path>". Default: true
     # server_name: "nlb.internal"        # (Optional) Backend host for the generated integration uri; exposed as stage variable "url". Required when the spec has no uri. Default: ""
+    # pass_through_behavior: "when_no_templates" # (Optional) Injected passthroughBehavior; an x-amazon-apigateway-integration.passthroughBehavior in the spec takes precedence. Valid values: "when_no_match", "when_no_templates", "never". Default: "when_no_templates"
   # http_vpc_link:                        # (Optional) HTTP only. VPC Link integration settings. Default: {}
     # id: "abcde1"                       # (Required when type = "lb") Existing HTTP API VPC Link ID. Injected as the integration connectionId; with use_variables also exposed as stage variable "vpc_link". Set it together with type = "lb".
     # type: "lb"                         # (Optional) Valid values: "lb", "cloudmap". Only "lb" triggers module-side lookups: it resolves the load balancer and listener into the elb.endpoint, elb.lb_arn and elb.server_name template variables, and, when cloud_type is not "lambda", injects a VPC_LINK integration into every operation.
     # server_name: "svc.internal"        # (Required when type = "lb") Backend host: TLS server name (elb.server_name template variable), stage variable "url" and generated integration uri "https://<server_name><path>".
     # use_variables: true                # (Optional) true = set stage variables "vpc_link", "vpc_target_arn" and "url", and generate the uri as "https://<stageVariables.url><path>". false = generate it from server_name. connectionId and integrationTarget always use the resolved values. Default: true
     # integration_type: "http_proxy"     # (Optional) Injected integration type; overrides the spec. Valid values: "http_proxy", "http". HTTP APIs support HTTP proxy integrations only, so set "http_proxy". Default: "http"
-    # pass_through_behavior: "when_no_templates" # (Optional) Injected passthroughBehavior. Valid values: "when_no_match", "when_no_templates", "never". Default: "when_no_templates"
+    # pass_through_behavior: "when_no_templates" # (Optional) Injected passthroughBehavior; an x-amazon-apigateway-integration.passthroughBehavior in the spec takes precedence. Valid values: "when_no_match", "when_no_templates", "never". Default: "when_no_templates"
     # lb:                                 # (Required when type = "lb") Load balancer lookup.
       # name: "alb-svc-dev"               # (Required) Load balancer name.
       # listener_port: 80                 # (Required) Listener port.

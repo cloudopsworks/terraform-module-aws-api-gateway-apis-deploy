@@ -123,15 +123,16 @@ locals {
             connectionId        = data.aws_apigatewayv2_vpc_link.vpc_link[0].id
             connectionType      = "VPC_LINK"
             integrationTarget   = data.aws_lb.vpc_link[0].arn
-            passthroughBehavior = try(var.aws_configuration.http_vpc_link.pass_through_behavior, "when_no_templates")
+            passthroughBehavior = try(method_def["x-amazon-apigateway-integration"]["passthroughBehavior"], try(var.aws_configuration.http_vpc_link.pass_through_behavior, "when_no_templates"))
             httpMethod          = try(method_def["x-amazon-apigateway-integration"]["httpMethod"], startswith(method, "x-") ? "POST" : upper(method))
             type                = try(var.aws_configuration.http_vpc_link.integration_type, "http")
           } : {},
           !local.is_lambda && try(var.aws_configuration.rest_vpc_link.name, var.aws_configuration.rest_vpc_link_name, "") != "" ? {
-            uri            = try(method_def["x-amazon-apigateway-integration"]["uri"], format("https://%s%s", (try(var.aws_configuration.rest_vpc_link.use_variables, true) ? "$${stageVariables.url}" : var.aws_configuration.rest_vpc_link.server_name), api_path))
-            connectionId   = try(var.aws_configuration.rest_vpc_link.use_variables, true) ? "$${stageVariables.vpc_link}" : data.aws_api_gateway_vpc_link.vpc_link[0].id
-            connectionType = "VPC_LINK"
-            type           = "http"
+            uri                 = try(method_def["x-amazon-apigateway-integration"]["uri"], format("https://%s%s", (try(var.aws_configuration.rest_vpc_link.use_variables, true) ? "$${stageVariables.url}" : var.aws_configuration.rest_vpc_link.server_name), api_path))
+            connectionId        = try(var.aws_configuration.rest_vpc_link.use_variables, true) ? "$${stageVariables.vpc_link}" : data.aws_api_gateway_vpc_link.vpc_link[0].id
+            connectionType      = "VPC_LINK"
+            passthroughBehavior = try(method_def["x-amazon-apigateway-integration"]["passthroughBehavior"], try(var.aws_configuration.rest_vpc_link.pass_through_behavior, "when_no_templates"))
+            type                = "http"
           } : {}
         )
       } if contains(local.apigw_operation_methods, lower(method))
