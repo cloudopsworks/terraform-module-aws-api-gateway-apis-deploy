@@ -21,7 +21,7 @@ github_repo: cloudopsworks/terraform-module-aws-api-gateway-apis-deploy
 description: |-
   Terraform module that deploys AWS API Gateway **REST (v1)** and **HTTP (v2)** APIs from an OpenAPI/Swagger
   definition kept in your application repository. The spec (YAML or JSON) is rendered with `templatefile()`,
-  enriched with Lambda authorizers and integrations, and published as a versioned stage with:
+  enriched with Lambda, JWT and Cognito authorizers and integrations, and published as a versioned stage with:
 
   | Capability | REST API | HTTP API |
   |---|:---:|:---:|
@@ -29,7 +29,7 @@ description: |-
   | Redeploy on spec change (SHA1 fingerprint trigger) | ✅ | ✅ |
   | CloudWatch access logging with retention | ✅ | ✅ |
   | Lambda backend lookup, template variables and invoke permission | ✅ | ✅ |
-  | Lambda authorizers injected as OpenAPI `securitySchemes` | ✅ | ✅ |
+  | Lambda, JWT and Cognito authorizers injected as OpenAPI `securitySchemes` | ✅ | ✅ |
   | Custom domain API mapping | ✅ | ✅ |
   | VPC Link (by name for REST, by ID / ALB listener for HTTP) | ✅ | ✅ |
   | `x-amazon-apigateway-integration` injected into every operation (Lambda or VPC Link) | ✅ | ✅ |
@@ -52,7 +52,7 @@ introduction: |-
 
   1. **Render** – the spec is read with `templatefile()`. Template variables are filled from Lambda lookups,
      authorizers, the HTTP VPC Link load balancer and your `custom_parameters` (see [OpenAPI template variables](#openapi-template-variables)).
-  2. **Enrich** – Lambda authorizers are merged into `components.securitySchemes`; for Lambda-backed HTTP APIs a
+  2. **Enrich** – Lambda, JWT and Cognito authorizers are merged into `components.securitySchemes` (see [Authorizers](#authorizers)); for Lambda-backed HTTP APIs a
      shared `x-amazon-apigateway-integrations.lambda_integration` is added. An `x-amazon-apigateway-integration`
      is then deep-merged into every operation for the Lambda backend or the configured VPC Link
      (see [Integration injection](#integration-injection)).
@@ -77,6 +77,8 @@ introduction: |-
   |---|---|---|
   | Backend Lambda `<release.name>-<environment>` and role `<release.name>-<environment>-exec-role` | `cloud_type = "lambda"` | Application deployment |
   | Authorizer Lambda and its invoke role | `authorizers` with `authtype: lambda` | Application or shared deployment |
+  | Cognito user pool and app clients | `authorizers` with `authtype: cognito` | Identity deployment |
+  | OIDC / OAuth 2.0 issuer reachable by API Gateway | `authorizers` with `authtype: jwt` | Identity provider |
   | API Gateway custom domain | `apigw_definition.domain_name` is set | [terraform-module-aws-api-gateway-setup](https://github.com/cloudopsworks/terraform-module-aws-api-gateway-setup) |
   | REST / HTTP VPC Link, ALB | `rest_vpc_link_name` / `http_vpc_link` | [terraform-module-aws-api-gateway-setup](https://github.com/cloudopsworks/terraform-module-aws-api-gateway-setup) |
   | WAFv2 web ACL | `waf.enabled` | Security baseline |
@@ -214,22 +216,46 @@ usage: |-
       # pass_through_behavior: "when_no_match" # (Optional) Valid values: "when_no_match", "when_no_templates", "never". Default: "when_no_match"
       # timeout_millis: 30000               # (Optional) Integration timeout in milliseconds. Default: 30000
       # content_handling: "CONVERT_TO_TEXT" # (Optional) Valid values: "CONVERT_TO_TEXT", "CONVERT_TO_BINARY". Default: "CONVERT_TO_TEXT"
-    # authorizers:                          # (Optional) Authorizer catalogue; entries with authtype "lambda" are injected as securitySchemes. Default: []
+    # authorizers:                          # (Optional) Authorizer catalogue, injected into the spec as securitySchemes. The three entries show one authorizer of each authtype. Default: []
       # - name: "Lambda-Auth"               # (Required) Security scheme name, referenced from the spec "security" blocks.
-        # authtype: "lambda"                # (Required) Only "lambda" is processed.
-        # type: "request"                   # (Optional) Valid values: "request", "token". Default: "request"
+        # authtype: "lambda"                # (Required) Valid values: "lambda", "jwt", "cognito". Entries with any other value are ignored.
+        # type: "request"                   # (Optional) Lambda only. Valid values: "request", "token". Default: "request"
         # identity_source: "$request.header.Authorization" # (Optional) HTTP: "$request.header.X"; REST: "method.request.header.X". Default: "$request.header.Authorization"
-        # result_ttl_seconds: 0             # (Optional) Authorizer cache TTL, 0 to 3600. Default: 0
-        # payload_format_version: "2.0"     # (Optional) HTTP only. Valid values: "1.0", "2.0". Default: "2.0"
-        # enable_simple_responses: false    # (Optional) HTTP only, payload 2.0. Default: false
+        # result_ttl_seconds: 0             # (Optional) Lambda only. Authorizer cache TTL, 0 to 3600. Default: 0
+        # payload_format_version: "2.0"     # (Optional) Lambda on HTTP only. Valid values: "1.0", "2.0". Default: "2.0"
+        # enable_simple_responses: false    # (Optional) Lambda on HTTP only, payload 2.0. Default: false
         # scheme:                           # (Optional) OpenAPI security scheme fields.
           # name: "Authorization"           # (Optional) Header/parameter name. Default: "Authorization"
           # in: "header"                    # (Optional) Valid values: "header", "query". Default: "header"
           # type: "apiKey"                  # (Optional) Default: "apiKey"
-          # authtype: "custom"              # (Optional) x-amazon-apigateway-authtype. Default: "custom"
-        # lambda:                           # (Required) Existing authorizer Lambda.
+          # authtype: "custom"              # (Optional) Lambda only. x-amazon-apigateway-authtype. Default: "custom"
+        # lambda:                           # (Required when authtype = "lambda") Existing authorizer Lambda.
           # function: "auth-dev"            # (Required) Lambda function name.
           # exec_role: "auth-dev-exec-role" # (Required) IAM role API Gateway assumes to invoke the authorizer.
+      # - name: "JWT-Auth"                  # (Required) Security scheme name.
+        # authtype: "jwt"                   # (Required) Validate tokens from OIDC / OAuth 2.0 issuers.
+        # identity_source: "$request.header.Authorization" # (Optional) HTTP only. Default: "$request.header.Authorization"
+        # scheme:                           # (Optional) REST only.
+          # name: "Authorization"           # (Optional) Header that carries the token. Default: "Authorization"
+        # jwt:                              # (Required when authtype = "jwt") Token validation settings.
+          # issuers:                        # (Required) Trusted issuers. HTTP APIs accept exactly one.
+            # - issuer: "https://idp.example.com" # (Required) Issuer URL; must match the token "iss" claim exactly, including any trailing slash.
+              # audiences: ["orders-api"]   # (Required) Accepted "aud" claim values.
+              # additional_claims:          # (Optional) REST only; rejected on HTTP APIs. Extra claim rules. Default: []
+                # - claim_name: "department" # (Required) Claim to validate.
+                  # format: "SINGLE_STRING" # (Optional) Claim format, sent to API Gateway as is. Default: "SINGLE_STRING"
+                  # required: true          # (Optional) Reject tokens without the claim. Default: false
+                  # expected_values: ["eng"] # (Optional) Accepted claim values. Default: []
+          # default_algorithms: ["RS256"]   # (Optional) REST only; ignored on HTTP APIs. Accepted signing algorithms, e.g. "RS256", "ES256". Default: ["RS256"]
+      # - name: "Cognito-Auth"              # (Required) Security scheme name.
+        # authtype: "cognito"               # (Required) REST: Cognito user pool authorizer. HTTP: JWT authorizer with the user pool as issuer.
+        # identity_source: "$request.header.Authorization" # (Optional) HTTP only. Default: "$request.header.Authorization"
+        # scheme:                           # (Optional) REST only.
+          # name: "Authorization"           # (Optional) Header that carries the token. Default: "Authorization"
+        # cognito:                          # (Required when authtype = "cognito") Existing Cognito user pool.
+          # user_pool_id: "us-east-1_ABC123" # (Required) User pool ID.
+          # client_ids: ["1example23456789"] # (Required on HTTP APIs) App client IDs, used as the JWT audience. REST: ignored. Default: []
+          # identity_validation_expression: "" # (Optional) REST only. Regular expression matched against the token "aud" claim. Default: ""
 
   # release:                                # (Optional) Release information, usually sourced from release.yaml. Default: {}
     # name: "orders"                        # (Required when cloud_type = "lambda") Lambda is "<name>-<environment>", its role "<name>-<environment>-exec-role". Default: "default"
@@ -345,6 +371,37 @@ usage: |-
           payloadFormatVersion: "2.0"  # HTTP APIs only; omit for REST APIs
   components:
     schemas: {}
+  ```
+
+  ### Authorizers
+
+  Each entry of `aws_configuration.authorizers` becomes a `components.securitySchemes` entry with the same `name`.
+  The module creates the scheme only: protect an operation by referencing it from the spec's `security` block.
+
+  | `authtype` | REST API | HTTP API |
+  |---|---|---|
+  | `lambda` | Lambda authorizer (`request` or `token`) | Lambda authorizer (`request`) |
+  | `jwt` | JWT authorizer: one or more issuers, extra claim rules, signing algorithms | JWT authorizer: exactly one issuer with its audiences |
+  | `cognito` | Cognito user pool authorizer | JWT authorizer: the user pool is the issuer and `client_ids` the audience |
+
+  Differences to keep in mind:
+
+  * **Token header.** REST JWT and Cognito authorizers read the header named in `scheme.name`. HTTP APIs use `identity_source`.
+  * **HTTP API checks.** The plan fails when a `jwt` entry does not have exactly one issuer or sets `additional_claims`,
+    and when a `cognito` entry has no `client_ids`. `default_algorithms` is ignored on HTTP APIs.
+  * **Scopes.** List required scopes in the spec, for example `JWT-Auth: ["orders:read"]`.
+  * **Stage-only deployments** do not import the spec, so authorizer changes need a full deployment.
+
+  ```yaml
+  paths:
+    /orders:
+      get:
+        security:
+          - JWT-Auth: ["orders:read"]
+    /profile:
+      get:
+        security:
+          - Cognito-Auth: []
   ```
 
   ### Integration injection
@@ -610,6 +667,65 @@ examples: |-
     stage: canary
     stage_only: true
     http_api: true
+  ```
+
+  ### 6. REST API with JWT and Cognito authorizers
+
+  ```yaml
+  environment: dev
+  cloud_type: lambda
+  release:
+    name: orders
+  apigw_definition:
+    name: orders
+    version: v1
+    file_name: orders
+  aws_configuration:
+    stage: dev
+    authorizers:
+      - name: JWT-Auth
+        authtype: jwt
+        jwt:
+          issuers:
+            - issuer: https://idp.example.com
+              audiences: [orders-api]
+              additional_claims:
+                - claim_name: department
+                  required: true
+                  expected_values: [eng]
+          default_algorithms: [RS256, ES256]
+      - name: Cognito-Auth
+        authtype: cognito
+        cognito:
+          user_pool_id: us-east-1_ABC123
+  ```
+
+  ### 7. HTTP API with JWT and Cognito authorizers
+
+  ```yaml
+  environment: dev
+  cloud_type: lambda
+  release:
+    name: orders
+  apigw_definition:
+    name: orders
+    version: v1
+    file_name: orders
+  aws_configuration:
+    stage: dev
+    http_api: true
+    authorizers:
+      - name: JWT-Auth
+        authtype: jwt
+        jwt:
+          issuers:                     # exactly one on HTTP APIs
+            - issuer: https://idp.example.com
+              audiences: [orders-api]
+      - name: Cognito-Auth
+        authtype: cognito
+        cognito:
+          user_pool_id: us-east-1_ABC123
+          client_ids: [1example23456789]  # required on HTTP APIs
   ```
 
 # How to get started quickly

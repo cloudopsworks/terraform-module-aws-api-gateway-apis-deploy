@@ -52,8 +52,8 @@ locals {
     "${var.absolute_path}/${var.api_files_dir}/${var.apigw_definition.file_name}.yaml"
   )
 
-  # OpenAPI components: keep the spec's own components, inject the Lambda authorizers as
-  # securitySchemes and, for Lambda-backed HTTP APIs, the shared Lambda integration.
+  # OpenAPI components: keep the spec's own components, inject the Lambda, JWT and Cognito
+  # authorizers as securitySchemes and, for Lambda-backed HTTP APIs, the shared Lambda integration.
   components = merge(
     {
       for cname, cvalue in try(local.content.components, {}) : cname => cvalue
@@ -93,9 +93,10 @@ locals {
                     audiences = try(issuer_conf.audiences, issuer_conf.audience, [])
                     additionalClaims = [
                       for claim_conf in try(issuer_conf.additional_claims, []) : {
-                        claimName = claim_conf.claim_name
-                        format    = try(claim_conf.format, "SINGLE_STRING")
-                        required  = try(claim_conf.required, false)
+                        claimName      = claim_conf.claim_name
+                        format         = try(claim_conf.format, "SINGLE_STRING")
+                        required       = try(claim_conf.required, false)
+                        expectedValues = try(claim_conf.expected_values, [])
                       }
                     ]
                   }
@@ -103,7 +104,7 @@ locals {
                 defaultAlgorithms = try(auth.jwt.default_algorithms, ["RS256"])
               }
             }
-          } if auth.authtype == "jwt"
+          } if auth.authtype == "jwt" && !local.is_http_api
         },
         {
           for auth in try(var.aws_configuration.authorizers, []) : auth.name => {
@@ -112,11 +113,40 @@ locals {
             in                             = try(auth.scheme.in, "header")
             "x-amazon-apigateway-authtype" = "cognito_user_pools"
             "x-amazon-apigateway-authorizer" = {
-              type = "cognito_user_pools"
+              type                         = "cognito_user_pools"
               providerARNs                 = [data.aws_cognito_user_pool.cognito_authorizer[auth.name].arn]
               identityValidationExpression = try(auth.cognito.identity_validation_expression, "")
             }
-          } if auth.authtype == "cognito"
+          } if auth.authtype == "cognito" && !local.is_http_api
+        },
+        # HTTP APIs accept a single issuer per JWT authorizer
+        {
+          for auth in try(var.aws_configuration.authorizers, []) : auth.name => {
+            type = "oauth2"
+            "x-amazon-apigateway-authorizer" = {
+              type           = "jwt"
+              identitySource = try(auth.identity_source, "$request.header.Authorization")
+              jwtConfiguration = {
+                issuer   = try(auth.jwt.issuers[0].issuer, "")
+                audience = try(auth.jwt.issuers[0].audiences, auth.jwt.issuers[0].audience, [])
+              }
+            }
+          } if auth.authtype == "jwt" && local.is_http_api
+        },
+        # HTTP APIs have no Cognito authorizer type: use the user pool as JWT issuer.
+        # User pool IDs are "<region>_<id>".
+        {
+          for auth in try(var.aws_configuration.authorizers, []) : auth.name => {
+            type = "oauth2"
+            "x-amazon-apigateway-authorizer" = {
+              type           = "jwt"
+              identitySource = try(auth.identity_source, "$request.header.Authorization")
+              jwtConfiguration = {
+                issuer   = format("https://cognito-idp.%s.amazonaws.com/%s", split("_", auth.cognito.user_pool_id)[0], auth.cognito.user_pool_id)
+                audience = try(auth.cognito.client_ids, [])
+              }
+            }
+          } if auth.authtype == "cognito" && local.is_http_api
         }
       )
     },
