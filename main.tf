@@ -60,23 +60,64 @@ locals {
       if cname != "securitySchemes"
     },
     {
-      "securitySchemes" = {
-        for auth in try(var.aws_configuration.authorizers, []) : auth.name => {
-          name                           = try(auth.scheme.name, "Authorization")
-          type                           = try(auth.scheme.type, "apiKey")
-          in                             = try(auth.scheme.in, "header")
-          "x-amazon-apigateway-authtype" = try(auth.scheme.authtype, "custom")
-          "x-amazon-apigateway-authorizer" = {
-            authorizerUri                  = data.aws_lambda_function.lambda_authorizer[auth.name].invoke_arn
-            identitySource                 = try(auth.identity_source, "$request.header.Authorization")
-            authorizerCredentials          = data.aws_iam_role.lambda_auth_exec_role[auth.name].arn
-            authorizerResultTtlInSeconds   = try(auth.result_ttl_seconds, 0)
-            authorizerPayloadFormatVersion = try(auth.payload_format_version, "2.0")
-            enableSimpleResponses          = try(auth.enable_simple_responses, false)
-            type                           = upper(try(auth.type, "request"))
-          }
-        } if auth.authtype == "lambda"
-      }
+      "securitySchemes" = merge(
+        {
+          for auth in try(var.aws_configuration.authorizers, []) : auth.name => {
+            name                           = try(auth.scheme.name, "Authorization")
+            type                           = try(auth.scheme.type, "apiKey")
+            in                             = try(auth.scheme.in, "header")
+            "x-amazon-apigateway-authtype" = try(auth.scheme.authtype, "custom")
+            "x-amazon-apigateway-authorizer" = {
+              authorizerUri                  = data.aws_lambda_function.lambda_authorizer[auth.name].invoke_arn
+              identitySource                 = try(auth.identity_source, "$request.header.Authorization")
+              authorizerCredentials          = data.aws_iam_role.lambda_auth_exec_role[auth.name].arn
+              authorizerResultTtlInSeconds   = try(auth.result_ttl_seconds, 0)
+              authorizerPayloadFormatVersion = try(auth.payload_format_version, "2.0")
+              enableSimpleResponses          = try(auth.enable_simple_responses, false)
+              type                           = upper(try(auth.type, "request"))
+            }
+          } if auth.authtype == "lambda"
+        },
+        {
+          for auth in try(var.aws_configuration.authorizers, []) : auth.name => {
+            name                           = try(auth.scheme.name, "Authorization")
+            type                           = try(auth.scheme.type, "apiKey")
+            in                             = try(auth.scheme.in, "header")
+            "x-amazon-apigateway-authtype" = "jwt"
+            "x-amazon-apigateway-authorizer" = {
+              type = "jwt"
+              jwtConfiguration = {
+                issuers = [
+                  for issuer_conf in try(auth.jwt.issuers, []) : {
+                    issuer    = issuer_conf.issuer
+                    audiences = try(issuer_conf.audiences, issuer_conf.audience, [])
+                    additionalClaims = [
+                      for claim_conf in try(issuer_conf.additional_claims, []) : {
+                        claimName = claim_conf.claim_name
+                        format    = try(claim_conf.format, "SINGLE_STRING")
+                        required  = try(claim_conf.required, false)
+                      }
+                    ]
+                  }
+                ]
+                defaultAlgorithms = try(auth.jwt.default_algorithms, ["RS256"])
+              }
+            }
+          } if auth.authtype == "jwt"
+        },
+        {
+          for auth in try(var.aws_configuration.authorizers, []) : auth.name => {
+            name                           = try(auth.scheme.name, "Authorization")
+            type                           = try(auth.scheme.type, "apiKey")
+            in                             = try(auth.scheme.in, "header")
+            "x-amazon-apigateway-authtype" = "cognito_user_pools"
+            "x-amazon-apigateway-authorizer" = {
+              providerARNs                 = [data.aws_cognito_user_pool.cognito_authorizer[auth.name].arn]
+              identityValidationExpression = try(auth.cognito.identity_validation_expression, "")
+            }
+          } if auth.authtype == "cognito"
+        }
+      )
     },
     local.is_lambda && local.is_http_api ? {
       "x-amazon-apigateway-integrations" = {
@@ -201,6 +242,16 @@ data "aws_lambda_function" "lambda_authorizer" {
     if auth.authtype == "lambda"
   }
   function_name = each.value.lambda.function
+}
+
+# Cognito authorizers catalogue
+data "aws_cognito_user_pool" "cognito_authorizer" {
+  for_each = {
+    for auth in try(var.aws_configuration.authorizers, []) :
+    auth.name => auth
+    if auth.authtype == "cognito"
+  }
+  user_pool_id = each.value.cognito.user_pool_id
 }
 
 data "aws_iam_role" "lambda_auth_exec_role" {
