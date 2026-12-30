@@ -112,6 +112,7 @@ locals {
             in                             = try(auth.scheme.in, "header")
             "x-amazon-apigateway-authtype" = "cognito_user_pools"
             "x-amazon-apigateway-authorizer" = {
+              type = "cognito_user_pools"
               providerARNs                 = [data.aws_cognito_user_pool.cognito_authorizer[auth.name].arn]
               identityValidationExpression = try(auth.cognito.identity_validation_expression, "")
             }
