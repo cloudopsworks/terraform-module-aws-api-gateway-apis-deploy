@@ -1,0 +1,20 @@
+openapi: 3.0.1
+info:
+  title: secured
+  description: Test API protected by every authorizer type
+  version: v1
+paths:
+  /lambda:
+    get:
+      security:
+        - Lambda-Auth: []
+  /jwt:
+    get:
+      security:
+        - JWT-Auth: ["orders:read"]
+  /cognito:
+    get:
+      security:
+        - Cognito-Auth: []
+components:
+  schemas: {}

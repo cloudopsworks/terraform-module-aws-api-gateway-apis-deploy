@@ -46,6 +46,26 @@ resource "aws_apigatewayv2_api" "this" {
     max_age           = try(var.aws_configuration.cors.max_age, null)
   }
   tags = local.all_tags
+  lifecycle {
+    precondition {
+      condition = alltrue([
+        for auth in try(var.aws_configuration.authorizers, []) :
+        try(length(auth.jwt.issuers), 0) == 1 && alltrue([
+          for issuer_conf in try(auth.jwt.issuers, []) : length(try(issuer_conf.additional_claims, [])) == 0
+        ])
+        if auth.authtype == "jwt"
+      ])
+      error_message = "HTTP API JWT authorizers require exactly one entry in jwt.issuers and do not support additional_claims."
+    }
+    precondition {
+      condition = alltrue([
+        for auth in try(var.aws_configuration.authorizers, []) :
+        length(try(auth.cognito.client_ids, [])) > 0
+        if auth.authtype == "cognito"
+      ])
+      error_message = "HTTP API Cognito authorizers require cognito.client_ids, used as the JWT audience."
+    }
+  }
 }
 
 resource "aws_apigatewayv2_deployment" "this" {
